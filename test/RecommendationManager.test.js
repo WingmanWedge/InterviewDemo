@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, describe, it, mock } from 'node:test';
 
 import { IMovieRepository } from '../src/IMovieRepository.js';
+import { Logger } from '../src/Logger.js';
 import { Movie } from '../src/Movie.js';
 import { Moviegoer } from '../src/Moviegoer.js';
 import { MPAARating } from '../src/MPAARating.js';
@@ -51,7 +52,10 @@ describe('RecommendationManager.getRecommendations', () => {
     mock.timers.reset();
     mock.timers.enable({ apis: ['Date'], now: TODAY });
 
-    logger = { info: mock.fn(), error: mock.fn() };
+    // A real Logger, with its methods replaced so calls are recorded and nothing is printed.
+    logger = new Logger('RecommendationManager');
+    mock.method(logger, 'info', () => {});
+    mock.method(logger, 'error', () => {});
     repository = new FakeMovieRepository();
     manager = new RecommendationManager(logger, repository);
   });
@@ -153,18 +157,20 @@ describe('RecommendationManager.getRecommendations', () => {
 
   // Errors should produce logs. Each step we perform should produce info level logs.
   describe('logs', () => {
-    it('info, and no errors, when it succeeds', () => {
+    it('info for each step, and no errors, when it succeeds', () => {
       repository.movies = [makeMovie({ featureStartDate: date(2024, 6, 1) })];
 
       manager.getRecommendations(makeUser());
 
-      assert.ok(logger.info.mock.callCount() > 0, 'expected at least one info log');
+      // Steps: latest feature, matching genres, age rating, duplicates.
+      assert.ok(logger.info.mock.callCount() >= 4, 'expected an info log for each of the 4 steps');
       assert.equal(logger.error.mock.callCount(), 0);
     });
 
     it('an error when the repository fails', () => {
+      const failure = new Error('database is down');
       repository.getActive = () => {
-        throw new Error('database is down');
+        throw failure;
       };
 
       // The requirements don't say whether to rethrow or return a fallback, so allow both.
@@ -174,7 +180,8 @@ describe('RecommendationManager.getRecommendations', () => {
         // only the log matters here
       }
 
-      assert.ok(logger.error.mock.callCount() > 0, 'expected an error log');
+      assert.equal(logger.error.mock.callCount(), 1);
+      assert.ok(logger.error.mock.calls[0].arguments.includes(failure), 'expected the log to include the error');
     });
   });
 });

@@ -1,11 +1,7 @@
 /** @import { IMovieRepository } from './IMovieRepository.js' */
+/** @import { Logger } from './Logger.js' */
 /** @import { Movie } from './Movie.js' */
 /** @import { Moviegoer } from './Moviegoer.js' */
-
-/**
- * The global `console` satisfies this.
- * @typedef {{ info: (...args: any[]) => void, error: (...args: any[]) => void }} Logger
- */
 
 export class RecommendationManager {
   #logger;
@@ -25,21 +21,35 @@ export class RecommendationManager {
    * @returns {Movie[]}
    */
   getRecommendations(user) {
-    // throw new Error('Not implemented');
     if (user == null) {
-      return []
+      this.#logger.info('No user given, nothing to recommend');
+      return [];
     }
 
-    const output = []
-    // always include the latest feature;
-    const latestFeatured = this.getLatestFeature()
-    if (latestFeatured) output.push(latestFeatured);
+    try {
+      const output = [];
+      // always include the latest feature;
+      const latestFeatured = this.getLatestFeature();
+      if (latestFeatured) output.push(latestFeatured);
+      this.#logger.info(`Latest feature: ${latestFeatured?.name ?? 'none'}`);
 
-    // just get the movies that user has watched the genre 
-    const matchingGenres = this.getMatchingGenreMovies(user.viewingHistory)
-    output.push(...matchingGenres);
+      // just get the movies that user has watched the genre
+      const matchingGenres = this.getMatchingGenreMovies(user.viewingHistory);
+      output.push(...matchingGenres);
+      this.#logger.info(`Movies in viewed genres: ${matchingGenres.length}`);
 
-    return this.dedupMovies(output);
+      // filtering MPAA Rating movies based on user's age
+      const ageAppropriate = this.filterMPAARating(output, user);
+      this.#logger.info(`Removed for age rating: ${output.length - ageAppropriate.length}`);
+
+      const recommendations = this.dedupMovies(ageAppropriate);
+      this.#logger.info(`Movies recommended after removing duplicates: ${recommendations.length}`);
+
+      return recommendations;
+    } catch (err) {
+      this.#logger.error('Failed to get recommendations', err);
+      throw err;
+    }
   }
 
   getLatestFeature() {
@@ -72,4 +82,18 @@ export class RecommendationManager {
     });
   }
 
+  filterMPAARating(movies, user) {
+    // if user is too young, filter out the movies
+    const today = new Date();
+    const { birthDate } = user;
+
+    let age = today.getFullYear() - birthDate.getFullYear();
+    const hadBirthdayThisYear =
+      today.getMonth() > birthDate.getMonth() ||
+      (today.getMonth() === birthDate.getMonth() && today.getDate() >= birthDate.getDate());
+    if (!hadBirthdayThisYear) age--;
+
+    // a rating's value is also its minimum age
+    return movies.filter((movie) => age >= movie.rating);
+  }
 }
